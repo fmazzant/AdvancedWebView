@@ -46,6 +46,11 @@ namespace Mafesoft.Maui.Controls.Handlers
 
             public override void DidFailProvisionalNavigation(WKWebView webView, WKNavigation navigation, NSError error)
             {
+                // #83: the request cancelled to remove leaked LoadUrl headers was replaced by a new load, it did not fail:
+                // no Navigated failure from MAUI and no NavigationFailed.
+                if (Owner?.RequestHeaders.IsRetryInterruption(error.Domain, error.Code) == true)
+                    return;
+
                 base.DidFailProvisionalNavigation(webView, navigation, error); // MAUI: Navigated with a failure result
                 Owner?.ReportFailure(webView, error);
             }

@@ -178,4 +178,76 @@ public class RequestHeadersTests
         Assert.DoesNotContain("Authorization", state.FindLeakedHeaders("https://evil.net/", Sent("Bearer first")));
         Assert.Contains("Authorization", state.FindLeakedHeaders("https://evil.net/", Sent("Bearer 15")));
     }
+
+    // #83: the request loaded again without leaked headers (iOS / Mac Catalyst).
+
+    [Fact]
+    public void The_retry_is_recognized_once()
+    {
+        var state = new RequestHeaderState();
+        state.BeginRequest("https://api.example.com/start", Headers(), isPost: false);
+        state.BeginRetry("https://evil.net/landing");
+
+        Assert.True(state.TryConsumeRetry("https://evil.net/landing"));
+        Assert.False(state.TryConsumeRetry("https://evil.net/landing")); // a later navigation to the same URL
+    }
+
+    [Fact]
+    public void A_request_for_another_url_is_not_the_retry()
+    {
+        var state = new RequestHeaderState();
+        state.BeginRetry("https://evil.net/landing");
+
+        Assert.False(state.TryConsumeRetry("https://other.net/"));
+        Assert.False(state.TryConsumeRetry("https://evil.net/landing")); // the next request was not the retry: forgotten
+    }
+
+    [Fact]
+    public void A_new_LoadUrl_forgets_the_retry()
+    {
+        var state = new RequestHeaderState();
+        state.BeginRetry("https://evil.net/landing");
+        state.BeginRequest("https://evil.net/landing", Headers(), isPost: false);
+
+        Assert.False(state.TryConsumeRetry("https://evil.net/landing"));
+    }
+
+    [Theory]
+    [InlineData("WebKitErrorDomain", 102, true)]
+    [InlineData("NSURLErrorDomain", -999, true)]
+    [InlineData("NSURLErrorDomain", -1009, false)] // not connected: a real failure
+    [InlineData("WebKitErrorDomain", 101, false)]
+    public void Only_the_interruption_of_the_cancelled_request_is_ignored(string domain, long code, bool expected)
+    {
+        var state = new RequestHeaderState();
+        state.BeginRetry("https://evil.net/landing");
+
+        Assert.Equal(expected, state.IsRetryInterruption(domain, code));
+    }
+
+    [Fact]
+    public void The_interruption_is_ignored_once()
+    {
+        var state = new RequestHeaderState();
+        state.BeginRetry("https://evil.net/landing");
+
+        Assert.True(state.IsRetryInterruption("WebKitErrorDomain", 102));
+        Assert.False(state.IsRetryInterruption("WebKitErrorDomain", 102));
+    }
+
+    [Fact]
+    public void An_interruption_after_the_next_commit_is_reported()
+    {
+        var state = new RequestHeaderState();
+        state.BeginRetry("https://evil.net/landing");
+        state.OnCommitted("https://evil.net/landing");
+
+        Assert.False(state.IsRetryInterruption("NSURLErrorDomain", -999));
+    }
+
+    [Fact]
+    public void Without_a_retry_no_failure_is_ignored()
+    {
+        Assert.False(new RequestHeaderState().IsRetryInterruption("WebKitErrorDomain", 102));
+    }
 }
