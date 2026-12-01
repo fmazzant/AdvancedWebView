@@ -44,7 +44,7 @@ namespace Mafesoft.Maui.Controls.Handlers
         /// <c>(true, request)</c> to cancel it and load <c>request</c> (the same request without them), <c>(true, null)</c>
         /// to only cancel it, <c>(false, null)</c> when it carries none. WebKit removes <c>Authorization</c> on a
         /// cross-origin redirect, but keeps the other headers. The new request keeps the method and body (a 307
-        /// redirect of PostUrlAsync). It goes through DecidePolicy again, so Navigating is raised a second time.
+        /// redirect of PostUrlAsync). It goes through DecidePolicy again without raising Navigating a second time (#83).
         /// </summary>
         (bool Cancel, NSUrlRequest? Retry) CheckLeakedHeaders(NSUrlRequest request)
         {
@@ -91,6 +91,7 @@ namespace Mafesoft.Maui.Controls.Handlers
             clean.Headers = kept;
 
             lastCleanedUrl = url;
+            RequestHeaders.BeginRetry(url);
             return (true, clean);
         }
 

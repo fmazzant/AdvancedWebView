@@ -52,6 +52,7 @@ namespace Mafesoft.Maui.Controls
         public void BeginRequest(string url, IReadOnlyDictionary<string, string> headers, bool isPost)
         {
             otherNavigation = false;
+            retryUrl = null;
             pendingIsPost = isPost;
             if (headers.Count == 0)
             {
@@ -81,6 +82,48 @@ namespace Mafesoft.Maui.Controls
             current = pending is { } scope && !pendingIsPost && scope.IsAllowed(url) ? scope : null;
             pending = null;
             otherNavigation = false;
+            retryInterruptPending = false;
+        }
+
+        // #83: a request cancelled because it carried headers to another origin, and loaded again without them
+        // (iOS / Mac Catalyst). Navigating was already raised for its URL, and the cancelled request is not a failure.
+        string? retryUrl;
+        bool retryInterruptPending;
+
+        /// <summary>The request for <paramref name="url"/> was cancelled and is loaded again without the leaked headers.</summary>
+        public void BeginRetry(string? url)
+        {
+            retryUrl = url;
+            retryInterruptPending = true;
+        }
+
+        /// <summary>
+        /// Whether the next top-level request, for <paramref name="url"/>, is the retry started by <see cref="BeginRetry"/>.
+        /// Answers once: the next request after it is a new navigation.
+        /// </summary>
+        public bool TryConsumeRetry(string? url)
+        {
+            if (retryUrl is not { } expected)
+                return false;
+
+            retryUrl = null;
+            return string.Equals(expected, url, StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        /// Whether a provisional failure reports the request cancelled by <see cref="BeginRetry"/>: "frame load interrupted"
+        /// (WebKitErrorDomain 102) or cancelled (NSURLErrorDomain -999), before the next page is committed. Answers once.
+        /// </summary>
+        public bool IsRetryInterruption(string? domain, long code)
+        {
+            if (!retryInterruptPending)
+                return false;
+
+            var interrupted = (domain == "WebKitErrorDomain" && code == 102) || (domain == "NSURLErrorDomain" && code == -999);
+            if (interrupted)
+                retryInterruptPending = false;
+
+            return interrupted;
         }
 
         /// <summary>
