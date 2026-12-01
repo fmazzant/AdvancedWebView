@@ -83,5 +83,7 @@ jobs:
       - name: Build library (Windows)
         run: dotnet build src/AdvancedWebView/AdvancedWebView.csproj -c Release -f net10.0-windows10.0.19041.0
 
+      # The sample also targets android, ios and maccatalyst, and restore evaluates every target framework even
+      # with -f: without those workloads (only maui-windows is installed here) it fails with NETSDK1147.
       - name: Build sample app (Windows)
-        run: dotnet build samples/AdvancedWebView.Sample/AdvancedWebView.Sample.csproj -c Debug -f net10.0-windows10.0.19041.0
+        run: dotnet build samples/AdvancedWebView.Sample/AdvancedWebView.Sample.csproj -c Debug -f net10.0-windows10.0.19041.0 -p:TargetFrameworks=net10.0-windows10.0.19041.0
