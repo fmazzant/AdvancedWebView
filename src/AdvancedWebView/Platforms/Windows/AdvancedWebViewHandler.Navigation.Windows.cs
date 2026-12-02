@@ -11,6 +11,10 @@ namespace Mafesoft.Maui.Controls.Handlers
         readonly HashSet<ulong> cancelledNavigations = [];
         readonly Dictionary<ulong, string> navigationUrls = [];
 
+        // Incremented by each LoadUrl / PostUrlAsync: a load still waiting for the WebView2 core does not navigate once
+        // a newer one has started, since the pending headers are now the newer load's (#87).
+        int loadVersion;
+
         void SetUpNavigation(CoreWebView2 target)
         {
             target.NavigationStarting += OnNavigationStarting;
@@ -47,12 +51,18 @@ namespace Mafesoft.Maui.Controls.Handlers
 
         void OnNavigationStarting(CoreWebView2 sender, CoreWebView2NavigationStartingEventArgs args)
         {
-            if (Advanced is not { } view)
-                return;
+            var view = Advanced;
 
             // A navigation MAUI allowed may still leave the app (tel:, mailto:, hosts outside InternalHosts).
-            if (!args.Cancel && !IsMauiLocalUrl(args.Uri) && view.TryOpenExternalLink(args.Uri, isMainFrame: true))
+            if (view is not null && !args.Cancel && !IsMauiLocalUrl(args.Uri) && view.TryOpenExternalLink(args.Uri, isMainFrame: true))
                 args.Cancel = true;
+
+            // #87: the LoadUrl headers belong to this navigation and its redirects, or are dropped when it is cancelled
+            // or replaces theirs.
+            RequestHeaders.OnNavigationStarting(args.NavigationId, args.Uri, args.IsRedirected, args.Cancel);
+
+            if (view is null)
+                return;
 
             if (args.Cancel)
             {
@@ -74,14 +84,14 @@ namespace Mafesoft.Maui.Controls.Handlers
 
         void OnContentLoading(CoreWebView2 sender, CoreWebView2ContentLoadingEventArgs args)
         {
-            // The new document is committed, after any redirect.
-            RequestHeaders.OnCommitted(sender.Source);
+            // The new document is committed, after any redirect. Only the LoadUrl navigation commits its headers (#87).
+            RequestHeaders.OnCommitted(sender.Source, args.NavigationId);
             Advanced?.SetProgress(Math.Max(Advanced.Progress, 0.5));
         }
 
         /// <summary>
         /// #60: the LoadUrl headers are added here, to each document request of the LoadUrl navigation that goes to their
-        /// origin. Given to NavigateWithWebResourceRequest instead, WebView2 sends them again on redirects to any origin,
+        /// origin, once per request announced by NavigationStarting (#87). Given to NavigateWithWebResourceRequest instead, WebView2 sends them again on redirects to any origin,
         /// reloads and back navigations, and removing them in NavigationStarting or cancelling the redirect there does not
         /// stop the request.
         /// </summary>
@@ -111,6 +121,8 @@ namespace Mafesoft.Maui.Controls.Handlers
         void OnNavigationCompleted(CoreWebView2 sender, CoreWebView2NavigationCompletedEventArgs args)
         {
             var id = args.NavigationId;
+            // #87: a LoadUrl navigation that ended without a commit (failed) drops its headers.
+            RequestHeaders.OnNavigationCompleted(id);
             navigationUrls.Remove(id, out var url);
             if (cancelledNavigations.Remove(id) || Advanced is not { } view)
                 return;
@@ -201,11 +213,12 @@ namespace Mafesoft.Maui.Controls.Handlers
 
         async Task LoadRequestAsync(WebRequest request)
         {
+            var version = ++loadVersion;
             try
             {
                 if (core is null)
                     await EnsureCoreAsync(); // with the custom schemes, when set
-                if (core is not { } target)
+                if (core is not { } target || version != loadVersion)
                     return;
 
                 if (request.Body is not { } body)
@@ -221,6 +234,8 @@ namespace Mafesoft.Maui.Controls.Handlers
                     await writer.StoreAsync();
                     writer.DetachStream();
                 }
+                if (!ReferenceEquals(core, target) || version != loadVersion)
+                    return;
                 content.Seek(0);
 
                 var contentType = request.ContentType is { } type ? $"Content-Type: {type}" : string.Empty;

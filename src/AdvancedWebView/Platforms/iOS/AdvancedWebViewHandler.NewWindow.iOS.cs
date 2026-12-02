@@ -72,28 +72,36 @@ namespace Mafesoft.Maui.Controls.Handlers
                     return;
                 }
 
+                // #87: whether this is the LoadUrl request (or one of its redirects), read before Navigating, which can
+                // start another load.
+                var isMainFrame = navigationAction.TargetFrame?.MainFrame ?? true;
+                var headerScope = isMainFrame && handler.TryGetTarget(out var loader) ? loader.FindLoadUrlRequest(navigationAction.Request) : null;
+
                 // MAUI raises Navigating and decides first; a navigation it allows may still leave the app
                 // (tel:, mailto:, hosts outside InternalHosts). Launcher also opens universal links in their app.
                 base.DecidePolicy(webView, navigationAction, policy =>
                 {
-                    if (policy == WKNavigationActionPolicy.Allow && handler.TryGetTarget(out var target) && target.Advanced is { } view)
+                    var target = handler.TryGetTarget(out var decider) ? decider : null;
+                    if (policy == WKNavigationActionPolicy.Allow && target?.Advanced is { } view &&
+                        view.TryOpenExternalLink(navigationAction.Request.Url?.AbsoluteString, isMainFrame))
                     {
-                        var isMainFrame = navigationAction.TargetFrame?.MainFrame ?? true;
-                        if (view.TryOpenExternalLink(navigationAction.Request.Url?.AbsoluteString, isMainFrame))
-                        {
-                            decisionHandler(WKNavigationActionPolicy.Cancel);
-                            return;
-                        }
+                        policy = WKNavigationActionPolicy.Cancel;
+                    }
 
-                        // #60: LoadUrl headers on their way to another origin (a redirect, or a reload or back navigation
-                        // of a redirected page). The request is loaded again without them.
-                        if (isMainFrame && target.CheckLeakedHeaders(navigationAction.Request) is { Cancel: true } check)
-                        {
-                            decisionHandler(WKNavigationActionPolicy.Cancel);
-                            if (check.Retry is { } clean)
-                                webView.LoadRequest(clean);
-                            return;
-                        }
+                    // #87: a cancelled LoadUrl request leaves no headers for a later link, reload or redirect; a link or
+                    // script navigation that goes ahead replaces it.
+                    if (isMainFrame)
+                        target?.RequestHeaders.OnTopLevelRequestDecided(headerScope, policy != WKNavigationActionPolicy.Allow);
+
+                    // #60: LoadUrl headers on their way to another origin (a redirect, or a reload or back navigation
+                    // of a redirected page). The request is loaded again without them.
+                    if (policy == WKNavigationActionPolicy.Allow && isMainFrame && target?.Advanced is not null &&
+                        target.CheckLeakedHeaders(navigationAction.Request) is { Cancel: true } check)
+                    {
+                        decisionHandler(WKNavigationActionPolicy.Cancel);
+                        if (check.Retry is { } clean)
+                            webView.LoadRequest(clean);
+                        return;
                     }
 
                     decisionHandler(policy);
