@@ -5,6 +5,23 @@ All notable changes to `Mafesoft.Maui.AdvancedWebView` are documented in this fi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.1] - 2026-12-02
+
+### Fixed
+
+- `LoadUrl` / `PostUrlAsync` headers now belong to the navigation that carries them. Before, a load that was cancelled
+  in `Navigating`, opened as an external link, failed or was replaced by another navigation could give its headers to
+  the next navigation to the same origin ([#87](https://github.com/fmazzant/AdvancedWebView/issues/87)):
+  - Windows: a link or a same-origin iframe of the page still shown no longer gets them, and `Reload()` no longer sends
+    them to that page. A load that waited for WebView2 to start no longer takes the headers of a newer load.
+  - iOS / Mac Catalyst: a cancelled load no longer lets a redirect carry the same headers to its origin, and `Reload()`
+    no longer sends them to a page reached by a link.
+
+### Notes
+
+- Windows: an iframe that requests exactly the URL of the navigation in progress, before the navigation's own request,
+  could still get the headers. WebView2 does not tell the frames apart.
+
 ## [1.7.0] - 2026-12-01
 
 ### Added
@@ -210,6 +227,7 @@ First release for .NET 10.
 
 - Mixed content and file access are off by default on Android.
 
+[1.7.1]: https://github.com/fmazzant/AdvancedWebView/compare/v1.7.0...v1.7.1
 [1.7.0]: https://github.com/fmazzant/AdvancedWebView/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/fmazzant/AdvancedWebView/compare/v1.5.1...v1.6.0
 [1.5.1]: https://github.com/fmazzant/AdvancedWebView/compare/v1.5.0...v1.5.1
