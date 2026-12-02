@@ -5,6 +5,40 @@ All notable changes to `Mafesoft.Maui.AdvancedWebView` are documented in this fi
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.7.0] - 2026-12-01
+
+### Added
+
+- `ClientCertificateRequested` event: open pages of servers that require a client certificate (mutual TLS). The
+  handler sets `Certificate` (an `X509Certificate2` with its private key, plus optional `IntermediateCertificates`),
+  or leaves it null to continue without one; `GetDeferral()` allows loading it asynchronously. The event gives the
+  `Host`, the `Port` and the `AcceptableIssuers`; on Windows `AvailableCertificates` lists the store certificates the
+  server accepts. Without a handler the platform default applies.
+  ([#58](https://github.com/fmazzant/AdvancedWebView/issues/58))
+- Find in page: `FindAsync(text, caseSensitive)` highlights the matches, scrolls to the first one and returns the
+  count; `FindNext`, `FindPrevious` and `ClearFind` move between them and end the search; `FindResultsUpdated`
+  reports the active match (from 0) and the count. ([#27](https://github.com/fmazzant/AdvancedWebView/issues/27))
+- Sample app: find bar, and a page that loads a URL with `LoadUrl` headers.
+
+### Fixed
+
+- iOS / Mac Catalyst: when a `LoadUrl` navigation is redirected to another origin, `Navigating` is no longer raised a
+  second time for the same URL, and the request cancelled to remove the headers is no longer reported as a failure
+  (`Navigated` with `Failure`, `NavigationFailed` with `Cancelled`).
+  ([#83](https://github.com/fmazzant/AdvancedWebView/issues/83))
+
+### Changed
+
+- NuGet publishing also creates the GitHub Release of the tag, with the packages attached and the notes of this file.
+- CI: the Windows job builds the sample for its Windows target framework only.
+
+### Notes
+
+- Android: find in page is always case-insensitive (`caseSensitive` is ignored).
+- iOS / Mac Catalyst: the search runs in the page, covers the main frame only (no iframes) and a match cannot span two
+  elements. Every match is highlighted from iOS 17.2; earlier, only the active match is shown, as the selection.
+- Windows: find in page needs a recent WebView2 Runtime; with an older one `FindAsync` returns 0 and logs a warning.
+
 ## [1.6.0] - 2026-11-14
 
 ### Added
@@ -176,6 +210,8 @@ First release for .NET 10.
 
 - Mixed content and file access are off by default on Android.
 
+[1.7.0]: https://github.com/fmazzant/AdvancedWebView/compare/v1.6.0...v1.7.0
+[1.6.0]: https://github.com/fmazzant/AdvancedWebView/compare/v1.5.1...v1.6.0
 [1.5.1]: https://github.com/fmazzant/AdvancedWebView/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/fmazzant/AdvancedWebView/compare/v1.4.0.1...v1.5.0
 [1.4.0.1]: https://github.com/fmazzant/AdvancedWebView/compare/v1.4.0...v1.4.0.1

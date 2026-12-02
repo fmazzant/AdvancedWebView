@@ -46,6 +46,11 @@ namespace Mafesoft.Maui.Controls.Handlers
 
             public override void DidFailProvisionalNavigation(WKWebView webView, WKNavigation navigation, NSError error)
             {
+                // #83: the request cancelled to remove leaked LoadUrl headers was replaced by a new load, it did not fail:
+                // no Navigated failure from MAUI and no NavigationFailed.
+                if (Owner?.RequestHeaders.IsRetryInterruption(error.Domain, error.Code) == true)
+                    return;
+
                 base.DidFailProvisionalNavigation(webView, navigation, error); // MAUI: Navigated with a failure result
                 Owner?.ReportFailure(webView, error);
             }
@@ -87,11 +92,20 @@ namespace Mafesoft.Maui.Controls.Handlers
             }
 
             // Invalid server certificates and HTTP authentication (AdvancedWebViewHandler.HttpAuthentication.iOS.cs).
-            // Not implemented by MAUI. Other challenges (client certificates) keep the default handling.
+            // Client certificates: AdvancedWebViewHandler.ClientCertificate.iOS.cs. Not implemented by MAUI.
             [Export("webView:didReceiveAuthenticationChallenge:completionHandler:")]
             public void DidReceiveAuthenticationChallenge(WKWebView webView, NSUrlAuthenticationChallenge challenge, Action<NSUrlSessionAuthChallengeDisposition, NSUrlCredential?> completionHandler)
             {
                 var space = challenge.ProtectionSpace;
+                if (IsClientCertificate(space.AuthenticationMethod))
+                {
+                    if (Owner is { Advanced: { HasClientCertificateHandler: true } advanced } owner)
+                        owner.AnswerClientCertificate(advanced, challenge, completionHandler);
+                    else
+                        completionHandler(NSUrlSessionAuthChallengeDisposition.PerformDefaultHandling, null);
+                    return;
+                }
+
                 if (IsHttpAuthentication(space.AuthenticationMethod))
                 {
                     if (Owner is { Advanced: { HasHttpAuthenticationHandler: true } advanced } owner)

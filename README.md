@@ -27,12 +27,14 @@ If AdvancedWebView is useful to you, consider [supporting the project](#support)
 | Load failures | No error details | ✔ Typed errors (no internet, timeout, SSL, HTTP status) and a custom `ErrorPageHtml`. See [Load failures and error page](#load-failures-and-error-page) |
 | Web process crashes | Android ends the app, iOS shows a blank page | ✔ `WebProcessTerminated`; the view recovers and reloads the page. See [Web process crashes](#web-process-crashes) |
 | HTTP authentication (Basic, Digest, NTLM) | Cancelled on Android and iOS | ✔ `HttpAuthenticationRequested` with the app's credentials. See [HTTP authentication](#http-authentication) |
+| Client certificates (mutual TLS) | Cancelled on Android and iOS | ✔ `ClientCertificateRequested` with the app's certificate. See [Client certificates](#client-certificates) |
 | Page state | ✘ | ✔ Bindable `Progress`, `IsLoading`, `Title`, `CurrentUrl`. See [Page state](#page-state) |
 | Platform settings (zoom, text zoom, transparency, mixed content, cache mode, dark mode…) | ✘ | ✔ See [Properties](#properties) |
 | Remote debugging | ✘ | ✔ `IsInspectable`. See [Debugging the page](#debugging-the-page) |
 | Custom headers and POST | ✘ | ✔ `LoadUrl(url, headers)`, `PostUrlAsync`. See [Headers and POST](#headers-and-post) |
 | Cookies and website data | `Cookies` container only | ✔ `CookieManager`, `ClearWebsiteDataAsync`. See [Cookies and website data](#cookies-and-website-data) |
 | Screenshots, PDF, printing | ✘ | ✔ `CaptureAsync`, `ExportPdfAsync`, `PrintAsync`. See [Screenshots](#screenshots) and [PDF and printing](#pdf-and-printing) |
+| Find in page | ✘ | ✔ `FindAsync` with match count, `FindNext`, `FindPrevious`. See [Find in page](#find-in-page) |
 
 ## Requirements
 
@@ -400,6 +402,26 @@ webView.HttpAuthenticationRequested += async (s, e) =>
 - What each platform reports: `Scheme` is `Unknown` on Android, which reports host and realm only. `IsProxy` is reported on iOS and Mac Catalyst only. `PreviousFailureCount` comes from iOS; on Android and Windows the control counts the attempts for the host and realm until a page loads.
 - Basic sends the password base64-encoded, not encrypted: use it only over https.
 
+### Client certificates
+
+Servers that require a client certificate (mutual TLS, common in enterprise and banking apps) raise `ClientCertificateRequested`. Answer with an `X509Certificate2` that has its private key, or leave `Certificate` null to continue without one:
+
+```csharp
+webView.ClientCertificateRequested += async (s, e) =>
+{
+    // e.Host, e.Port, e.AcceptableIssuers (the CAs the server accepts)
+    using var deferral = e.GetDeferral(); // before the first await
+    var pfx = await LoadPfxBytesAsync(); // for example from SecureStorage
+    e.Certificate = X509CertificateLoader.LoadPkcs12(pfx, password, X509KeyStorageFlags.Exportable);
+};
+```
+
+- Without a handler, the platform's default applies: Android and iOS continue without a certificate, WebView2 on Windows lets the user pick one from the Windows certificate store.
+- On Android, iOS and Mac Catalyst the private key is handed to the platform: load the certificate with `X509KeyStorageFlags.Exportable`. Add intermediate certificates to `e.IntermediateCertificates` when the server does not know the issuer of the client certificate.
+- WebView2 on Windows can only send a certificate of the Windows certificate store that the server accepts. `e.AvailableCertificates` lists them (without private keys): pick one of them, for example by subject. Any other certificate is ignored with a warning in the log.
+- The platforms remember the answer for the host and port while the app runs, so the event is usually raised once per server.
+- To try it, open `https://client.badssl.com/` and answer with the [badssl.com client certificate](https://badssl.com/download/) (password `badssl.com`).
+
 ### Web requests and custom schemes
 
 The app can answer the page's requests itself: serve its own files from a custom scheme such as `app://`, block requests, or replace them.
@@ -529,8 +551,28 @@ On Android, AdvancedWebView sets subclasses of MAUI's `MauiWebViewClient` and `M
 | `CaptureAsync(area)` | Screenshot of the part on screen or of the whole page. See [Screenshots](#screenshots). |
 | `ExportPdfAsync(options)` | The page as a PDF, split into pages. See [PDF and printing](#pdf-and-printing). |
 | `PrintAsync(jobName)` | Opens the system print dialog. |
+| `FindAsync(text, caseSensitive)` | Searches the page and highlights the matches; `FindNext`, `FindPrevious`, `ClearFind`. See [Find in page](#find-in-page). |
 
 `CookieManager` (property) reads and changes the web view's cookies. See [Cookies and website data](#cookies-and-website-data).
+
+### Find in page
+
+Search text in the page, highlight the matches and move between them:
+
+```csharp
+int matches = await webView.FindAsync("invoice", caseSensitive: false); // scrolls to the first match
+webView.FindNext();     // wraps around to the first match
+webView.FindPrevious(); // wraps around to the last match
+webView.ClearFind();    // removes the highlights
+
+webView.FindResultsUpdated += (s, e) => Status = e.Count == 0 ? "0/0" : $"{e.ActiveIndex + 1}/{e.Count}";
+```
+
+- `ActiveIndex` starts at 0 and is -1 when there is no match. `FindResultsUpdated` is raised on the main thread after each call.
+- Android uses the WebView's own find (`FindAllAsync`), which is always case-insensitive: `caseSensitive` is ignored.
+- iOS and Mac Catalyst: WKWebView's find reports no count, so the search runs in the page. It covers the main frame, not iframes, and a match cannot span two elements (for example half in bold). Every match is highlighted from iOS 17.2 (CSS Custom Highlight API); earlier, the active match is shown as the selection.
+- Windows uses the WebView2 Find API, without its find bar. It needs a recent WebView2 Runtime: with an older one `FindAsync` returns 0 and logs a warning.
+- The sample app has a find bar under the address bar.
 
 ### Screenshots
 

@@ -15,6 +15,11 @@
             Title="Bridge"
             ContentTemplate="{DataTemplate local:BridgePage}"
             Route="BridgePage" />
+
+        <ShellContent
+            Title="Single"
+            ContentTemplate="{DataTemplate local:SinglePage}"
+            Route="Single" />
     </TabBar>
 
 </Shell>

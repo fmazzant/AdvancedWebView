@@ -53,6 +53,25 @@ namespace Mafesoft.Maui.Controls.Handlers
                     return;
                 }
 
+                // #83: the request loaded again without leaked LoadUrl headers. MAUI already raised Navigating for this
+                // URL and the app allowed it, so MAUI is not asked again. The headers are still checked: if WebKit keeps
+                // sending them, CheckLeakedHeaders stops the load instead of retrying forever.
+                if (navigationAction.TargetFrame?.MainFrame == true && handler.TryGetTarget(out var retrier) &&
+                    retrier.RequestHeaders.TryConsumeRetry(navigationAction.Request.Url?.AbsoluteString))
+                {
+                    if (retrier.CheckLeakedHeaders(navigationAction.Request) is { Cancel: true } recheck)
+                    {
+                        decisionHandler(WKNavigationActionPolicy.Cancel);
+                        if (recheck.Retry is { } clean)
+                            webView.LoadRequest(clean);
+                    }
+                    else
+                    {
+                        decisionHandler(WKNavigationActionPolicy.Allow);
+                    }
+                    return;
+                }
+
                 // MAUI raises Navigating and decides first; a navigation it allows may still leave the app
                 // (tel:, mailto:, hosts outside InternalHosts). Launcher also opens universal links in their app.
                 base.DecidePolicy(webView, navigationAction, policy =>
