@@ -55,11 +55,7 @@ namespace Mafesoft.Maui.Controls.Handlers
                 return (false, null);
             }
 
-            var pairs = new List<KeyValuePair<string, string>>();
-            foreach (var (key, value) in headers)
-                pairs.Add(new(key.ToString(), value?.ToString() ?? string.Empty));
-
-            var leaked = RequestHeaders.FindLeakedHeaders(url, pairs);
+            var leaked = RequestHeaders.FindLeakedHeaders(url, GetHeaderPairs(headers));
             if (leaked.Count == 0)
             {
                 lastCleanedUrl = null;
@@ -94,6 +90,21 @@ namespace Mafesoft.Maui.Controls.Handlers
             RequestHeaders.BeginRetry(url);
             return (true, clean);
         }
+
+        static List<KeyValuePair<string, string>> GetHeaderPairs(NSDictionary headers)
+        {
+            var pairs = new List<KeyValuePair<string, string>>();
+            foreach (var (key, value) in headers)
+                pairs.Add(new(key.ToString(), value?.ToString() ?? string.Empty));
+            return pairs;
+        }
+
+        /// <summary>
+        /// #87: the scope of the pending LoadUrl request when <paramref name="request"/>, a top-level request, carries its
+        /// headers (that request or one of its redirects); null for a link, a script or any other navigation.
+        /// </summary>
+        RequestHeaderScope? FindLoadUrlRequest(NSUrlRequest request) =>
+            request.Headers is { Count: > 0 } headers ? RequestHeaders.FindPendingRequest(GetHeaderPairs(headers)) : null;
 
         // Other parts: AdvancedWebViewHandler.NewWindow.iOS.cs and AdvancedWebViewHandler.Errors.iOS.cs.
         sealed partial class AdvancedNavigationDelegate
