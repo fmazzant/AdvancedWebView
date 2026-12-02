@@ -9,6 +9,19 @@ public class RequestHeadersTests
     static KeyValuePair<string, string>[] Sent(string token = "Bearer secret") =>
         [new("Authorization", token), new("X-Tenant", "42"), new("Accept", "text/html")];
 
+    // iOS / Mac Catalyst: DecidePolicy sees the LoadUrl request with its headers and lets it go, or cancels it.
+    static void Send(RequestHeaderState state, string url, Dictionary<string, string> headers, bool cancelled = false)
+    {
+        state.BeginRequest(url, headers, isPost: false);
+        var scope = state.FindPendingRequest(headers);
+        Assert.NotNull(scope);
+        state.OnTopLevelRequestDecided(scope, cancelled);
+    }
+
+    // Windows: NavigationStarting of the LoadUrl navigation (id 1).
+    static void Start(RequestHeaderState state, string url, ulong id = 1, bool isRedirect = false, bool cancelled = false) =>
+        state.OnNavigationStarting(id, url, isRedirect, cancelled);
+
     [Theory]
     [InlineData("https://api.example.com/account", "https://api.example.com/other?x=1", true)]
     [InlineData("https://api.example.com/account", "https://API.Example.com:443/", true)]
@@ -47,8 +60,10 @@ public class RequestHeadersTests
     public void A_header_given_to_both_origins_is_kept()
     {
         var state = new RequestHeaderState();
-        state.BeginRequest("https://a.example.com/", Headers(), isPost: false);
-        state.BeginRequest("https://b.example.com/", Headers(), isPost: false);
+        Send(state, "https://a.example.com/", Headers());
+        state.OnCommitted("https://a.example.com/");
+        Send(state, "https://b.example.com/", Headers());
+        state.OnCommitted("https://b.example.com/");
 
         Assert.Empty(state.FindLeakedHeaders("https://b.example.com/x", Sent()));
         Assert.Equal(["Authorization", "X-Tenant"], state.FindLeakedHeaders("https://c.example.com/x", Sent()));
@@ -68,12 +83,18 @@ public class RequestHeadersTests
     {
         var state = new RequestHeaderState();
         state.BeginRequest("https://api.example.com/start", Headers(), isPost: false);
+        Assert.Null(state.GetPendingHeaders("https://api.example.com/start")); // not started by the engine yet
 
+        Start(state, "https://api.example.com/start");
         Assert.NotNull(state.GetPendingHeaders("https://api.example.com/start"));
+
+        Start(state, "https://api.example.com/home", isRedirect: true);
         Assert.NotNull(state.GetPendingHeaders("https://api.example.com/home")); // same-origin redirect
+
+        Start(state, "https://evil.net/landing", isRedirect: true);
         Assert.Null(state.GetPendingHeaders("https://evil.net/landing")); // cross-origin redirect
 
-        state.OnCommitted("https://api.example.com/home");
+        state.OnCommitted("https://evil.net/landing", 1);
         Assert.Null(state.GetPendingHeaders("https://api.example.com/next")); // a later link or back navigation
     }
 
@@ -82,9 +103,10 @@ public class RequestHeadersTests
     {
         var state = new RequestHeaderState();
         state.BeginRequest("https://api.example.com/login", Headers(), isPost: true);
+        Start(state, "https://api.example.com/login");
 
         Assert.NotNull(state.GetPendingHeaders("https://api.example.com/login"));
-        state.OnCommitted("https://api.example.com/login");
+        state.OnCommitted("https://api.example.com/login", 1);
         Assert.Null(state.GetReloadHeaders("https://api.example.com/login"));
     }
 
@@ -170,13 +192,161 @@ public class RequestHeadersTests
     public void Old_scopes_are_forgotten_after_sixteen_requests()
     {
         var state = new RequestHeaderState();
-        state.BeginRequest("https://first.example.com/", Headers("Bearer first"), isPost: false);
+        Send(state, "https://first.example.com/", Headers("Bearer first"));
+        state.OnCommitted("https://first.example.com/");
         for (var i = 0; i < 16; i++)
-            state.BeginRequest($"https://site{i}.example.com/", Headers($"Bearer {i}"), isPost: false);
+        {
+            Send(state, $"https://site{i}.example.com/", Headers($"Bearer {i}"));
+            state.OnCommitted($"https://site{i}.example.com/");
+        }
 
         // X-Tenant has the same value in every scope, so it is still recognized; the first token is not.
         Assert.DoesNotContain("Authorization", state.FindLeakedHeaders("https://evil.net/", Sent("Bearer first")));
         Assert.Contains("Authorization", state.FindLeakedHeaders("https://evil.net/", Sent("Bearer 15")));
+    }
+
+    // #87: the headers belong to the navigation that carries them (Windows).
+
+    [Fact]
+    public void Each_document_request_of_the_navigation_gets_the_headers_once()
+    {
+        var state = new RequestHeaderState();
+        state.BeginRequest("https://api.example.com/page", Headers(), isPost: false);
+        Start(state, "https://api.example.com/page");
+
+        // An iframe of the page still shown, on the same origin, is not the request of the navigation.
+        Assert.Null(state.GetPendingHeaders("https://api.example.com/frame"));
+        Assert.NotNull(state.GetPendingHeaders("https://api.example.com/page#top"));
+        Assert.Null(state.GetPendingHeaders("https://api.example.com/page"));
+    }
+
+    [Fact]
+    public void Only_the_navigation_to_the_LoadUrl_url_carries_the_headers()
+    {
+        var state = new RequestHeaderState();
+        state.BeginRequest("https://api.example.com/private", Headers(), isPost: false);
+
+        // A link of the page still shown starts first: it replaces the load and gets nothing.
+        Start(state, "https://api.example.com/help", id: 2);
+        Assert.Null(state.GetPendingHeaders("https://api.example.com/help"));
+        Start(state, "https://api.example.com/private", id: 3);
+        Assert.Null(state.GetPendingHeaders("https://api.example.com/private"));
+    }
+
+    [Fact]
+    public void A_cancelled_navigation_leaves_no_headers_for_the_next_one()
+    {
+        var state = new RequestHeaderState();
+        state.BeginRequest("https://api.example.com/private", Headers(), isPost: false);
+        Start(state, "https://api.example.com/private", cancelled: true);
+
+        // A link of the page still shown.
+        Start(state, "https://api.example.com/help", id: 2);
+        Assert.Null(state.GetPendingHeaders("https://api.example.com/help"));
+
+        state.OnCommitted("https://api.example.com/help", 2);
+        Assert.Null(state.GetReloadHeaders("https://api.example.com/help"));
+    }
+
+    [Fact]
+    public void Another_navigation_replaces_the_one_with_headers()
+    {
+        var state = new RequestHeaderState();
+        state.BeginRequest("https://api.example.com/private", Headers(), isPost: false);
+        Start(state, "https://api.example.com/private");
+        Start(state, "https://api.example.com/help", id: 2);
+
+        Assert.Null(state.GetPendingHeaders("https://api.example.com/private"));
+        state.OnCommitted("https://api.example.com/help", 2);
+        Assert.Null(state.GetReloadHeaders("https://api.example.com/help"));
+    }
+
+    [Fact]
+    public void The_commit_of_another_navigation_does_not_take_the_headers()
+    {
+        var state = new RequestHeaderState();
+        state.BeginRequest("https://api.example.com/private", Headers(), isPost: false);
+        Start(state, "https://api.example.com/private");
+
+        state.OnCommitted("https://api.example.com/private", 7);
+        Assert.Null(state.GetReloadHeaders("https://api.example.com/private"));
+    }
+
+    [Fact]
+    public void A_failed_navigation_drops_its_headers()
+    {
+        var state = new RequestHeaderState();
+        state.BeginRequest("https://api.example.com/private", Headers(), isPost: false);
+        Start(state, "https://api.example.com/private");
+        state.OnNavigationCompleted(1);
+
+        Assert.Null(state.GetPendingHeaders("https://api.example.com/private"));
+    }
+
+    // #87: the headers belong to the navigation that carries them (iOS / Mac Catalyst).
+
+    [Fact]
+    public void A_cancelled_load_does_not_authorize_its_origin()
+    {
+        var state = new RequestHeaderState();
+        Send(state, "https://b.example.com/", Headers(), cancelled: true);
+
+        // A, given the same headers, redirects to B: B never received them.
+        Send(state, "https://a.example.com/", Headers());
+        Assert.Equal(["Authorization", "X-Tenant"], state.FindLeakedHeaders("https://b.example.com/", Sent()));
+
+        // Nor later, for a back navigation of A that redirects to B.
+        state.OnCommitted("https://a.example.com/");
+        Assert.Equal(["Authorization", "X-Tenant"], state.FindLeakedHeaders("https://b.example.com/", Sent()));
+    }
+
+    [Fact]
+    public void The_redirect_of_a_load_is_checked_against_its_own_origin()
+    {
+        var state = new RequestHeaderState();
+        Send(state, "https://b.example.com/", Headers());
+        state.OnCommitted("https://b.example.com/");
+
+        Send(state, "https://a.example.com/", Headers());
+        Assert.Equal(["Authorization", "X-Tenant"], state.FindLeakedHeaders("https://b.example.com/", Sent()));
+        Assert.Empty(state.FindLeakedHeaders("https://a.example.com/home", Sent()));
+    }
+
+    [Fact]
+    public void A_cancelled_load_is_not_the_reload_of_the_next_page()
+    {
+        var state = new RequestHeaderState();
+        Send(state, "https://api.example.com/private", Headers(), cancelled: true);
+
+        // A link of the page still shown commits on the same origin.
+        state.OnCommitted("https://api.example.com/help");
+        Assert.Null(state.GetReloadHeaders("https://api.example.com/help"));
+    }
+
+    [Fact]
+    public void A_link_carries_no_headers_and_replaces_the_load()
+    {
+        var state = new RequestHeaderState();
+        state.BeginRequest("https://api.example.com/private", Headers(), isPost: false);
+
+        var link = state.FindPendingRequest([new("Accept", "text/html")]);
+        Assert.Null(link);
+        state.OnTopLevelRequestDecided(link, cancelled: false);
+        state.OnCommitted("https://api.example.com/help");
+
+        Assert.Null(state.GetReloadHeaders("https://api.example.com/help"));
+        Assert.Empty(state.FindLeakedHeaders("https://evil.net/", Sent())); // never sent, so never recognized
+    }
+
+    [Fact]
+    public void A_cancelled_redirect_keeps_the_headers_already_sent()
+    {
+        var state = new RequestHeaderState();
+        Send(state, "https://api.example.com/start", Headers());
+
+        // The app cancels the redirect in Navigating: the first request did carry the headers.
+        state.OnTopLevelRequestDecided(state.FindPendingRequest(Sent()), cancelled: true);
+        Assert.Equal(["Authorization", "X-Tenant"], state.FindLeakedHeaders("https://evil.net/", Sent()));
     }
 
     // #83: the request loaded again without leaked headers (iOS / Mac Catalyst).
