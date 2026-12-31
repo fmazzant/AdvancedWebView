@@ -36,6 +36,31 @@ If AdvancedWebView is useful to you, consider [supporting the project](#support)
 | Screenshots, PDF, printing | ✘ | ✔ `CaptureAsync`, `ExportPdfAsync`, `PrintAsync`. See [Screenshots](#screenshots) and [PDF and printing](#pdf-and-printing) |
 | Find in page | ✘ | ✔ `FindAsync` with match count, `FindNext`, `FindPrevious`. See [Find in page](#find-in-page) |
 
+### Compared with the alternatives
+
+| | MAUI `WebView` | MAUI `HybridWebView` | Plugin.Maui.CustomWebview | AdvancedWebView |
+|---|---|---|---|---|
+| No extra package | ✔ Built in | ✔ Built in, .NET 9 or later | ✘ NuGet package | ✘ NuGet package |
+| Platforms | Android, iOS, Mac Catalyst, Windows | Android, iOS, Mac Catalyst, Windows | Android, iOS | Android, iOS, Mac Catalyst, Windows |
+| Remote web sites | ✔ | ✘ Made for content packaged with the app | ✔ | ✔ |
+| JS ↔ C# bridge | ✘ `EvaluateJavaScriptAsync` only | ✔ For the content packaged with the app | ✔ | ✔ Also for remote sites, with origin checks |
+| Custom HTTP headers | ✘ | — | ✔ | ✔ `LoadUrl(url, headers)`, `PostUrlAsync` |
+| File upload, downloads, permissions | ⚠️ See the table above | — | ✘ Not in its features | ✔ |
+| Maintained with .NET MAUI, documented on Microsoft Learn | ✔ | ✔ | ✘ | ✘ |
+| Community | ✔ Part of .NET MAUI | ✔ Part of .NET MAUI | ⚠️ Small (4 GitHub stars, last release 2025-10-23) | ⚠️ Small |
+
+✔ available, ⚠️ partial, ✘ not available, — not covered by its documentation. Checked on 14 November 2026 against
+the .NET MAUI documentation and the Plugin.Maui.CustomWebview README.
+
+### When to choose something else
+
+- **MAUI `WebView`** for simple pages: showing a site or local HTML with the navigation events and
+  `EvaluateJavaScriptAsync` needs no extra package, and the control is maintained with .NET MAUI.
+- **MAUI `HybridWebView`** (.NET 9 or later) when the web content is packaged with the app (HTML, JavaScript and CSS
+  in `Resources/Raw`) and has to talk to C#: the JS ↔ C# bridge is built in.
+- **`BlazorWebView`** (`Microsoft.AspNetCore.Components.WebView.Maui`) to build the UI with Blazor components that run
+  in .NET inside the app.
+
 ## Requirements
 
 - .NET 10

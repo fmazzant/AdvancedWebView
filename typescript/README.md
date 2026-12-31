@@ -6,6 +6,9 @@ The package contains only type declarations: the bridge itself is injected by th
 
 ## Installation
 
+> The package is not on npm yet: until it is, copy
+> [`advancedwebview.d.ts`](https://github.com/fmazzant/AdvancedWebView/blob/main/typescript/advancedwebview.d.ts) into the project.
+
 ```shell
 npm install --save-dev @mafesoft/advancedwebview-types
 ```
