@@ -19,8 +19,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Jint" Version="4.16.4" />
-    <PackageReference Include="xunit.v3" Version="4.0.1" />
+    <PackageReference Include="Jint" Version="4.20.1" />
+    <PackageReference Include="xunit.v3" Version="4.0.4" />
   </ItemGroup>
 
   <ItemGroup>
