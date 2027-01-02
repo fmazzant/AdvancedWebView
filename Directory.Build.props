@@ -1,0 +1,14 @@
+﻿<Project>
+
+  <!--
+    One version of Microsoft.Maui.Controls for the library and the sample app. The sample references the library
+    (ProjectReference): with two different versions, the Windows build of the sample merges the WinUI resources of
+    both and fails with PRI277 "Conflicting values for resource ... WindowRootViewStyle.xbf".
+    Dependabot cannot restore the library (no MAUI workloads on its runner), so it would update the sample alone:
+    with the version here it updates both, or neither.
+  -->
+  <PropertyGroup>
+    <MauiControlsVersion>10.0.130</MauiControlsVersion>
+  </PropertyGroup>
+
+</Project>
