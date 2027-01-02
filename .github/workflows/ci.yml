@@ -27,7 +27,7 @@ jobs:
           xcode-version: '27.1'
 
       - name: Setup Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: microsoft
           java-version: '21'
